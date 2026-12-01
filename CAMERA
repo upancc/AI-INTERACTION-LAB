@@ -1,0 +1,223 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI CAMERA LAB</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 30px 20px;
+      background: #0f172a;
+      color: white;
+      font-family: Arial, sans-serif;
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 32px;
+      letter-spacing: 2px;
+    }
+
+    .subtitle {
+      color: #94a3b8;
+      margin-bottom: 25px;
+    }
+
+    .camera-box {
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      background: #020617;
+      border: 2px solid #334155;
+      border-radius: 20px;
+      overflow: hidden;
+    }
+
+    video {
+      display: block;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: contain;
+      transform: scaleX(-1);
+    }
+
+    .buttons {
+      margin: 25px 0;
+    }
+
+    button {
+      padding: 15px 25px;
+      margin: 5px;
+      border: none;
+      border-radius: 10px;
+      font-size: 18px;
+      font-weight: bold;
+      color: white;
+      cursor: pointer;
+    }
+
+    #startBtn {
+      background: #2563eb;
+    }
+
+    #stopBtn {
+      background: #dc2626;
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    #status {
+      color: #94a3b8;
+      line-height: 1.6;
+    }
+
+    .privacy {
+      margin-top: 30px;
+      font-size: 13px;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>AI CAMERA LAB</h1>
+  <p class="subtitle">실시간 카메라 연결 실습</p>
+
+  <div class="camera-box">
+    <video id="video" autoplay playsinline muted></video>
+  </div>
+
+  <div class="buttons">
+    <button id="startBtn" onclick="startCamera()">
+      카메라 켜기
+    </button>
+
+    <button id="stopBtn" onclick="stopCamera()" disabled>
+      카메라 끄기
+    </button>
+  </div>
+
+  <p id="status" role="status">
+    카메라 켜기 버튼을 눌러주세요.
+  </p>
+
+  <p class="privacy">
+    영상과 오디오는 저장되거나 외부로 전송되지 않습니다.
+  </p>
+
+  <script>
+    const video = document.getElementById("video");
+    const status = document.getElementById("status");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+
+    let stream = null;
+
+    // 카메라 켜기
+    async function startCamera() {
+
+      if (stream) return;
+
+      startBtn.disabled = true;
+
+      try {
+
+        // HTTPS 및 카메라 지원 여부 확인
+        if (!navigator.mediaDevices ||
+            !navigator.mediaDevices.getUserMedia) {
+          throw new Error("CAMERA_NOT_SUPPORTED");
+        }
+
+        showStatus("카메라 연결 중...", "#facc15");
+
+        // 카메라 연결 (마이크 사용 안 함)
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false
+        });
+
+        // 실시간 영상을 화면에 표시
+        video.srcObject = stream;
+        await video.play();
+
+        stopBtn.disabled = false;
+
+        showStatus("● 카메라가 작동 중입니다.", "#4ade80");
+
+        // 카메라 연결이 외부 요인으로 종료된 경우
+        stream.getVideoTracks().forEach(track => {
+          track.addEventListener("ended", () => {
+            stopCamera();
+            showStatus("카메라 연결이 종료되었습니다.", "#f87171");
+          });
+        });
+
+      } catch (error) {
+
+        stopCamera();
+
+        let message;
+
+        if (error.name === "NotAllowedError") {
+          message = "카메라 접근이 거부되었습니다. 브라우저의 카메라 권한을 확인하세요.";
+
+        } else if (error.name === "NotFoundError") {
+          message = "카메라를 찾을 수 없습니다. 카메라 연결 상태를 확인하세요.";
+
+        } else if (error.name === "NotReadableError") {
+          message = "카메라를 사용할 수 없습니다. 다른 프로그램에서 사용 중인지 확인하세요.";
+
+        } else if (error.message === "CAMERA_NOT_SUPPORTED") {
+          message = "카메라를 지원하지 않는 환경입니다. HTTPS 주소와 브라우저를 확인하세요.";
+
+        } else {
+          message = "카메라 연결 오류: " + error.message;
+        }
+
+        showStatus(message, "#f87171");
+      }
+    }
+
+    // 카메라 끄기
+    function stopCamera() {
+
+      if (stream) {
+        stream.getTracks().forEach(track => {
+          track.stop();
+        });
+
+        stream = null;
+      }
+
+      video.srcObject = null;
+
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+
+      showStatus("카메라가 꺼져 있습니다.", "#94a3b8");
+    }
+
+    // 상태 및 오류 메시지 표시
+    function showStatus(message, color) {
+      status.textContent = message;
+      status.style.color = color;
+    }
+
+    // 페이지를 벗어나면 카메라 종료
+    window.addEventListener("pagehide", stopCamera);
+
+  </script>
+
+</body>
+</html>
