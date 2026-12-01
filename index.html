@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI INTERACTION LAB</title>
+  <title>AI HAND TRACKING LAB</title>
 
   <style>
     * {
@@ -22,7 +22,6 @@
 
     h1 {
       letter-spacing: 2px;
-      margin-bottom: 10px;
     }
 
     .subtitle {
@@ -38,24 +37,19 @@
       border: 2px solid #334155;
       border-radius: 20px;
       overflow: hidden;
+      aspect-ratio: 4 / 3;
     }
 
-    /* 카메라 영상 */
-    video {
-      display: block;
-      width: 100%;
-      height: auto;
-      transform: scaleX(-1);
-    }
-
-    /* 영상과 동일한 크기의 캔버스 */
-    canvas {
+    video, canvas {
       position: absolute;
       top: 0;
       left: 0;
       width: 100%;
       height: 100%;
       transform: scaleX(-1);
+    }
+
+    canvas {
       pointer-events: none;
     }
 
@@ -95,13 +89,13 @@
       border: 1px solid #334155;
       border-radius: 15px;
       padding: 20px;
-      width: 160px;
+      width: 150px;
     }
 
     .coordinate-value {
-      font-size: 32px;
+      font-size: 30px;
       font-weight: bold;
-      color: #facc15;
+      color: #38bdf8;
     }
 
     #status {
@@ -123,15 +117,18 @@
 
 <body>
 
-  <h1>AI INTERACTION LAB</h1>
+  <h1>AI HAND TRACKING LAB</h1>
 
   <p class="subtitle">
-    검지 손가락으로 노란색 공을 움직여 보세요!
+    인공지능 실시간 손 특징점 인식
   </p>
 
-  <div class="camera-box">
+  <div class="camera-box" id="cameraBox">
+
     <video id="video" autoplay playsinline muted></video>
+
     <canvas id="canvas"></canvas>
+
   </div>
 
   <button id="startBtn" disabled>
@@ -152,23 +149,19 @@
 
     <div class="coordinate-box">
       <p>X 좌표</p>
-      <div id="xValue" class="coordinate-value">
-        ---
-      </div>
+      <div id="xValue" class="coordinate-value">---</div>
     </div>
 
     <div class="coordinate-box">
       <p>Y 좌표</p>
-      <div id="yValue" class="coordinate-value">
-        ---
-      </div>
+      <div id="yValue" class="coordinate-value">---</div>
     </div>
 
   </div>
 
   <p class="privacy">
     카메라 영상은 브라우저 내부에서 처리됩니다.
-    영상 및 오디오는 저장하거나 외부로 전송하지 않습니다.
+    영상과 오디오는 저장하거나 외부로 전송하지 않습니다.
   </p>
 
   <script type="module">
@@ -190,12 +183,14 @@
 
     const video = document.getElementById("video");
     const canvas = document.getElementById("canvas");
+    const cameraBox = document.getElementById("cameraBox");
+
     const ctx = canvas.getContext("2d");
 
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
 
-    const status = document.getElementById("status");
+    const statusText = document.getElementById("status");
 
     const xValue = document.getElementById("xValue");
     const yValue = document.getElementById("yValue");
@@ -206,18 +201,16 @@
     // ========================================
 
     let GestureRecognizer;
-    let DrawingUtils;
-
     let recognizer = null;
     let drawingUtils = null;
-    let stream = null;
 
+    let stream = null;
     let running = false;
+    let connecting = false;
+    let requestId = 0;
+
     let animationId = null;
     let lastVideoTime = -1;
-
-    // 노란색 공의 크기
-    const ballRadius = 25;
 
 
     // ========================================
@@ -235,12 +228,11 @@
         GestureRecognizer =
           visionModule.GestureRecognizer;
 
-        DrawingUtils =
-          visionModule.DrawingUtils;
-
         const vision =
           await visionModule.FilesetResolver
             .forVisionTasks(BASE + "/wasm");
+
+        // GestureRecognizer 생성
 
         recognizer =
           await GestureRecognizer.createFromOptions(
@@ -263,7 +255,8 @@
             }
           );
 
-        drawingUtils = new DrawingUtils(ctx);
+        drawingUtils =
+          new visionModule.DrawingUtils(ctx);
 
         startBtn.disabled = false;
 
@@ -281,6 +274,7 @@
         );
 
         console.error(error);
+
       }
     }
 
@@ -291,9 +285,12 @@
 
     async function startCamera() {
 
-      if (!recognizer || running || stream) return;
+      if (!recognizer || running || connecting) return;
 
+      connecting = true;
       startBtn.disabled = true;
+
+      const currentRequest = ++requestId;
 
       try {
 
@@ -305,22 +302,19 @@
         if (!navigator.mediaDevices?.getUserMedia) {
 
           throw new Error(
-            "HTTPS 환경 또는 카메라 지원 여부를 확인하세요."
+            "HTTPS 주소와 카메라 지원 여부를 확인하세요."
           );
+
         }
 
-        // 카메라 영상 가져오기
-        // 마이크는 사용하지 않음
+        // 카메라 사용, 마이크 사용 안 함
 
-        stream =
+        const newStream =
           await navigator.mediaDevices.getUserMedia({
 
             video: {
-
               width: { ideal: 640 },
-
               height: { ideal: 480 },
-
               facingMode: "user"
             },
 
@@ -328,17 +322,26 @@
 
           });
 
-        // 카메라 영상을 화면에 연결
+        if (currentRequest !== requestId) {
+
+          newStream.getTracks().forEach(
+            track => track.stop()
+          );
+
+          return;
+        }
+
+        stream = newStream;
 
         video.srcObject = stream;
 
         await video.play();
 
+        if (currentRequest !== requestId) return;
+
         // 영상과 캔버스 크기 일치
 
-        canvas.width = video.videoWidth;
-
-        canvas.height = video.videoHeight;
+        resizeCanvas();
 
         running = true;
 
@@ -346,11 +349,13 @@
 
         stopBtn.disabled = false;
 
-        // 카메라 연결이 강제로 종료되었을 때
+        // 외부 요인에 의한 카메라 종료 처리
 
         stream.getVideoTracks().forEach(track => {
 
           track.addEventListener("ended", () => {
+
+            if (stream !== newStream) return;
 
             stopCamera();
 
@@ -368,6 +373,8 @@
         detectHand();
 
       } catch (error) {
+
+        if (currentRequest !== requestId) return;
 
         stopCamera();
 
@@ -402,12 +409,37 @@
         }
 
         console.error(error);
+
+      } finally {
+
+        if (currentRequest === requestId) {
+          connecting = false;
+        }
+
       }
     }
 
 
     // ========================================
-    // 6. 실시간 손 인식
+    // 6. 영상과 캔버스 크기 일치
+    // ========================================
+
+    function resizeCanvas() {
+
+      if (!video.videoWidth || !video.videoHeight) return;
+
+      canvas.width = video.videoWidth;
+
+      canvas.height = video.videoHeight;
+
+      cameraBox.style.aspectRatio =
+        video.videoWidth + " / " + video.videoHeight;
+
+    }
+
+
+    // ========================================
+    // 7. 실시간 손 인식
     // ========================================
 
     function detectHand() {
@@ -417,24 +449,20 @@
       try {
 
         if (
-
           video.readyState >= 2 &&
-
           video.currentTime !== lastVideoTime
-
         ) {
 
           lastVideoTime = video.currentTime;
 
-          // 영상 해상도가 변경되면 캔버스도 변경
+          // 영상 크기가 변경되면 캔버스 조정
 
           if (
             canvas.width !== video.videoWidth ||
             canvas.height !== video.videoHeight
           ) {
 
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
+            resizeCanvas();
 
           }
 
@@ -446,7 +474,7 @@
               performance.now()
             );
 
-          // 이전 프레임의 그림 지우기
+          // 이전 그림 지우기
 
           ctx.clearRect(
             0,
@@ -456,16 +484,16 @@
           );
 
 
-          // ====================================
-          // 7. 손이 인식되었을 때
-          // ====================================
+          // ==================================
+          // 8. 손이 인식되었을 때
+          // ==================================
 
           if (result.landmarks.length > 0) {
 
             const landmarks = result.landmarks[0];
 
 
-            // 특징점 사이의 연결선 그리기
+            // 특징점 사이의 연결선 표시
 
             drawingUtils.drawConnectors(
 
@@ -481,7 +509,7 @@
             );
 
 
-            // 21개의 특징점 그리기
+            // 손의 특징점 21개 표시
 
             drawingUtils.drawLandmarks(
 
@@ -496,9 +524,9 @@
             );
 
 
-            // ==================================
-            // 8. 검지 끝 좌표 가져오기
-            // ==================================
+            // ================================
+            // 9. 검지 끝 좌표 가져오기
+            // ================================
 
             const indexTip = landmarks[8];
 
@@ -514,64 +542,28 @@
             const pixelY = y * canvas.height;
 
 
-            // ==================================
-            // 9. 노란색 공 그리기
-            // ==================================
-
-            ctx.beginPath();
-
-            ctx.arc(
-
-              pixelX,
-
-              pixelY,
-
-              ballRadius,
-
-              0,
-
-              Math.PI * 2
-
-            );
-
-            // 노란색 공 내부
-
-            ctx.fillStyle = "#FFFF00";
-
-            ctx.fill();
-
-            // 주황색 테두리
-
-            ctx.strokeStyle = "#FFA500";
-
-            ctx.lineWidth = 3;
-
-            ctx.stroke();
-
-
-            // 검지 끝 특징점을 공 중앙에 표시
+            // 검지 끝에 빨간색 원 그리기
 
             ctx.beginPath();
 
             ctx.arc(
               pixelX,
               pixelY,
-              4,
+              9,
               0,
               Math.PI * 2
             );
 
-            ctx.fillStyle = "#ffffff";
+            ctx.fillStyle = "#ff3344";
 
             ctx.fill();
 
 
-            // ==================================
-            // 10. 검지 끝 좌표 표시
-            // ==================================
+            // ================================
+            // 10. X, Y 좌표 화면에 표시
+            // ================================
 
-            // 영상이 거울 모드이므로
-            // 표시되는 X 좌표만 반전
+            // 거울 화면에 맞춰 X 좌표 반전
 
             xValue.textContent =
               (1 - x).toFixed(3);
@@ -580,7 +572,7 @@
               y.toFixed(3);
 
             showStatus(
-              "● 손 인식 중 | 노란색 공 이동 중",
+              "● 손 인식 중 | 특징점 21개 감지",
               "#4ade80"
             );
 
@@ -601,9 +593,7 @@
         }
 
 
-        // ====================================
-        // 11. 다음 영상 프레임 분석
-        // ====================================
+        // 다음 영상 프레임 분석
 
         animationId =
           requestAnimationFrame(detectHand);
@@ -618,16 +608,19 @@
         );
 
         console.error(error);
+
       }
     }
 
 
     // ========================================
-    // 12. 카메라 끄기
+    // 11. 카메라 끄기
     // ========================================
 
     function stopCamera() {
 
+      requestId++;
+      connecting = false;
       running = false;
 
       if (animationId !== null) {
@@ -648,6 +641,8 @@
 
         stream = null;
       }
+
+      video.pause();
 
       video.srcObject = null;
 
@@ -670,47 +665,36 @@
         "카메라가 꺼져 있습니다.",
         "#94a3b8"
       );
+
     }
 
 
     // ========================================
-    // 13. 상태 메시지 표시
+    // 12. 상태 및 오류 메시지 표시
     // ========================================
 
     function showStatus(message, color) {
 
-      status.textContent = message;
+      statusText.textContent = message;
 
-      status.style.color = color;
+      statusText.style.color = color;
 
     }
 
 
     // ========================================
-    // 14. 버튼에 기능 연결
+    // 13. 버튼에 기능 연결
     // ========================================
 
-    startBtn.addEventListener(
-      "click",
-      startCamera
-    );
+    startBtn.addEventListener("click", startCamera);
 
-    stopBtn.addEventListener(
-      "click",
-      stopCamera
-    );
+    stopBtn.addEventListener("click", stopCamera);
 
-
-    // 페이지를 벗어나면 카메라 종료
-
-    window.addEventListener(
-      "pagehide",
-      stopCamera
-    );
+    window.addEventListener("pagehide", stopCamera);
 
 
     // ========================================
-    // 15. 프로그램 실행
+    // 14. 프로그램 시작
     // ========================================
 
     loadAI();
